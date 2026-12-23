@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { Menu, X, LayoutDashboard, Gavel, ShoppingBag, BookOpen, HelpCircle, User, HeartIcon } from "lucide-react";
+import { Menu, X, LayoutDashboard, Gavel, ShoppingBag, BookOpen, HelpCircle, User, HeartIcon, Tag } from "lucide-react";
 
 import PurchaseHistory from "./PurchaseHistory";
+import MySell from "./MySell";
 import Bidding from "./Bidding";
 import HelpSupport from "./HelpSupport";
 import Profile from "./Profile";
@@ -47,6 +48,7 @@ const ProfileLayout = () => {
     { id: "Profile", label: "Profile", icon: <User size={18} /> }, // Emoji hata kar clean Lucide-icon lagaya hai
     { id: "Bidding", label: "Bidding", icon: <Gavel size={18} /> },
     { id: "PurchaseHistory", label: "Purchase History", icon: <ShoppingBag size={18} /> },
+    { id: "My Sell", label: "My Sell", icon: <Tag size={18} /> },
     //{ id: "Favourite", label: "Favourite", icon: <HeartIcon size={18} /> },
     { id: "AddressBook", label: "Address Book", icon: <BookOpen size={18} /> },
     { id: "HelpSupport", label: "Help & Support", icon: <HelpCircle size={18} /> },
@@ -154,6 +156,7 @@ const ProfileLayout = () => {
           {activeTab === "Dashboard" && <Dashboard/>}
           {activeTab === "Bidding" && <Bidding />}
           {activeTab === "PurchaseHistory" && <PurchaseHistory />}
+          {activeTab === "My Sell" && <MySell />}
           {/*activeTab === "Favourite" && <AddressBook/>*/}
           {activeTab === "AddressBook" && <AddressBook/>}
           {activeTab === "HelpSupport" && <HelpSupport />}

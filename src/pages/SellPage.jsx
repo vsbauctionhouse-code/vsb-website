@@ -69,6 +69,7 @@ const SellPage = () => {
         Object.keys(formData).forEach((key) => {
             dataToSend.append(key, formData[key]);
         });
+        dataToSend.append('acquiredFrom', formData.origin);
 
 
         files.forEach((item) => {
