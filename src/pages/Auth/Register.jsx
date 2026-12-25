@@ -49,7 +49,7 @@ const Register = () => {
           <form onSubmit={handlesubmit} className="space-y-6">
             {/* Email Field */}
             <div>
-              <label className="block text-sm font-bold text-gray-900 mb-2">Email</label>
+              <label className="block text-sm font-bold text-gray-900 mb-2">Email Address</label>
               <input
                 type="email"
                 name="email" // Added name attribute
