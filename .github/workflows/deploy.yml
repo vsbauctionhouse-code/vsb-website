@@ -2,25 +2,30 @@ name: Deploy website
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Log in to the server and update the website
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/key
-          chmod 600 ~/.ssh/key
-          ssh -i ~/.ssh/key ${{ secrets.DEPLOY_SERVER }} '
+      - name: Deploy to VPS
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
             set -e
             cd /home/vsb/vsb-website
-            git pull
+            git pull origin main
             docker build -t vsb-website .
             docker rm -f vsb-website || true
-            docker run -d --name vsb-website --restart unless-stopped -p 127.0.0.1:8085:80 vsb-website
+            docker run -d \
+              --name vsb-website \
+              --restart unless-stopped \
+              -p 127.0.0.1:8085:80 \
+              vsb-website
             sleep 3
             curl -f -o /dev/null http://localhost:8085
-          '
