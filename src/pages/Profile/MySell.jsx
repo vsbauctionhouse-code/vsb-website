@@ -10,10 +10,16 @@ const formatDate = (value) =>
         ? new Date(value).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
         : "-";
 
+const STATUS_STYLE = {
+    Listed: "text-green-600 bg-green-50",
+    Approved: "text-green-600 bg-green-50",
+    Rejected: "text-red-600 bg-red-50",
+};
+
 const StatusBadge = ({ status }) => (
     <span
         className={`font-medium px-2.5 py-1 rounded-full text-xs ${
-            status === "Listed" ? "text-green-600 bg-green-50" : "text-amber-700 bg-amber-50"
+            STATUS_STYLE[status] || "text-amber-700 bg-amber-50"
         }`}
     >
         {status}
@@ -154,6 +160,11 @@ const MySell = () => {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <Detail label="Type" value={selected.sellType} />
                             <Detail label="Status" value={selected.status} />
+                            {selected.adminMessage && (
+                                <div className="sm:col-span-2">
+                                    <Detail label="Message from VSB" value={selected.adminMessage} />
+                                </div>
+                            )}
                             <Detail label="Submitted on" value={formatDate(selected.addedDate)} />
                             <Detail label="Item located in" value={selected.country} />
                             <Detail label="Acquired from" value={selected.acquiredFrom} />
