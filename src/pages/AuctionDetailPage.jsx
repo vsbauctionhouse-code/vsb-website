@@ -1,5 +1,6 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import RelatedAuction from '../components/RelatedAuction';
+import BidHistory from '../components/BidHistory';
 import { User, Phone, Mail } from 'lucide-react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axiosInstance from '../api/axiosInstance';
@@ -26,8 +27,14 @@ const AuctionDetailPage = () => {
     const [selectedImage, setSelectedImage] = useState('');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
-    const [bidAmount, setBidAmount] = useState(0);
-    const [currentBid, setCurrentBid] = useState(0);
+    // Amount chosen by the user; null means "show the next bid automatically"
+    const [chosenAmount, setChosenAmount] = useState(null);
+    const [currentBid, setCurrentBid] = useState(null); // null until loaded
+    const [bidHistory, setBidHistory] = useState(null);
+    const [historyFailed, setHistoryFailed] = useState(false);
+    const [placingBid, setPlacingBid] = useState(false);
+    const lastBidAt = useRef(0);
+    const latestBidRequest = useRef(0);
     const [DipositeToggle, setDipositeToggle] = useState(false);
     const [follow, setFollow] = useState(false);
     const [descriptionData, setDescriptionData] = useState([]);
@@ -38,6 +45,9 @@ const AuctionDetailPage = () => {
         const fetchLiveAuctionsdetails = async () => {
             try {
                 setLoading(true);
+                setChosenAmount(null);
+                setCurrentBid(null);
+                setBidHistory(null);
                 const response = await axiosInstance.get("/web-product-details", {
                     params: { product_id: id, auction_id: newId },
                 });
@@ -51,7 +61,6 @@ const AuctionDetailPage = () => {
                 setAuctionDetails(auc);
 
                 if (prod?.productPhotos?.length > 0) setSelectedImage(prod.productPhotos[0]);
-                if (prod?.reservePrice) setBidAmount(prod.reservePrice);
             } catch (err) {
                 setError(err.message || 'Failed to fetch details');
             } finally {
@@ -64,24 +73,36 @@ const AuctionDetailPage = () => {
         }
     }, [id, newId]);
 
-    // Fetch Current Bid
-    useEffect(() => {
-        const fetchLiveBid = async () => {
-            try {
-                const response = await axiosInstance.get("/current-bid", {
-                    params: { auctionId: newId, productId: id },
-                });
-                const responseData = response.data.data.currentBid;
-                setCurrentBid(responseData);
-            } catch (err) {
-                console.error("Bid fetch error:", err);
-            }
-        };
+    // Fetch current bid and bid history (history needs login)
+    const isLoggedIn = Boolean(user);
+    const loadBids = useCallback(async () => {
+        if (!id || !newId) return;
+        const requestId = ++latestBidRequest.current;
+        const params = { auctionId: newId, productId: id };
 
-        if (id && newId) {
-            fetchLiveBid();
+        const [bidResult, historyResult] = await Promise.allSettled([
+            axiosInstance.get("/current-bid", { params }),
+            isLoggedIn ? axiosInstance.get("/history", { params }) : null,
+        ]);
+        // A newer request (or another product) has replaced this one
+        if (requestId !== latestBidRequest.current) return;
+
+        if (bidResult.status === 'fulfilled') {
+            setCurrentBid(Number(bidResult.value.data?.data?.currentBid) || 0);
+        } else {
+            console.error("Bid fetch error:", bidResult.reason);
         }
-    }, [id, newId]);
+
+        if (!isLoggedIn) return;
+        const history = historyResult.value?.data?.data;
+        if (Array.isArray(history)) setBidHistory(history);
+        setHistoryFailed(!Array.isArray(history));
+    }, [id, newId, isLoggedIn]);
+
+    useEffect(() => {
+        const start = async () => { await loadBids(); };
+        start();
+    }, [loadBids]);
 
     // 2. Room Join & Listeners (Socket dependency issue fixed)
     useEffect(() => {
@@ -92,17 +113,20 @@ const AuctionDetailPage = () => {
             console.log(`[Socket] Joining room`);
         };
 
+        // Bids may have been missed while the connection was down
+        const handleConnect = () => {
+            joinAuctionRoom();
+            loadBids();
+        };
+
         if (socket.connected) {
             joinAuctionRoom();
         }
 
-        socket.on('connect', joinAuctionRoom);
+        socket.on('connect', handleConnect);
 
-        const handleNewBid = (payload) => {
-            if (payload?.data) {
-                setCurrentBid(payload.data);
-            }
-        };
+        // The message does not say which product it is for, so ask the server
+        const handleNewBid = () => loadBids();
 
         // Optional listener if backend updates auction status via socket
         const handleStatusUpdate = (payload) => {
@@ -115,11 +139,11 @@ const AuctionDetailPage = () => {
         socket.on('auctionStatusUpdate', handleStatusUpdate);
 
         return () => {
-            socket.off('connect', joinAuctionRoom);
+            socket.off('connect', handleConnect);
             socket.off('newBid', handleNewBid);
             socket.off('auctionStatusUpdate', handleStatusUpdate);
         };
-    }, [id, newId, auctionDetails]);
+    }, [id, newId, auctionDetails, loadBids]);
 
     // 3. Profile details call 
     useEffect(() => {
@@ -207,8 +231,24 @@ const AuctionDetailPage = () => {
         }
     };
 
+    const step = Number(productDetails?.stepBid) || 1000;
+    const reservePrice = Number(productDetails?.reservePrice) || 0;
+    // Same rule as the server: current bid + step, or the reserve price if there are no bids
+    const nextBid = currentBid > 0 ? currentBid + step : reservePrice;
+    const bidAmount = chosenAmount ?? nextBid;
+    const quickAmounts = currentBid !== null && nextBid > 0
+        ? [nextBid, nextBid + step, nextBid + step * 2]
+        : [];
+
     const handlePlacedbid = async () => {
         if (user) {
+            // The next amount fills in right after a bid, so a double click must not place a second bid
+            if (placingBid || Date.now() - lastBidAt.current < 2000) return;
+            if (currentBid !== null && bidAmount < nextBid) {
+                MessageToast('error', `Bid must be at least ₹${nextBid.toLocaleString('en-IN')}`);
+                return;
+            }
+            setPlacingBid(true);
             try {
                 const payload = {
                     auctionId: newId,
@@ -220,6 +260,8 @@ const AuctionDetailPage = () => {
                 const res = await axiosInstance.post('/place-bid', payload);
                 // alert("Biding successfull");
 
+                lastBidAt.current = Date.now();
+                setChosenAmount(null);
                 MessageToast('success', 'Biding successfull')
                 console.log('Bid placed successfully:', res.data);
             } catch (error) {
@@ -227,6 +269,9 @@ const AuctionDetailPage = () => {
                 console.error('Error placing bid:', errorMessage);
                 // alert(`Failed to place bid: ${errorMessage}`);
                 MessageToast('error', `${errorMessage}`)
+            } finally {
+                setPlacingBid(false);
+                loadBids();
             }
         } else {
             navigate('/login', { state: { from: location } });
@@ -279,9 +324,8 @@ const AuctionDetailPage = () => {
     }, []);
 
 
-    const step = productDetails?.stepBid || 1000;
-    const handleIncrement = () => setBidAmount((prev) => prev + step);
-    const handleDecrement = () => setBidAmount((prev) => Math.max(0, prev - step));
+    const handleIncrement = () => setChosenAmount(bidAmount + step);
+    const handleDecrement = () => setChosenAmount(Math.max(0, bidAmount - step));
 
     if (loading) return <Preloader />;
     if (error) return <div className="p-10 text-center text-red-500">Error: {error}</div>;
@@ -292,7 +336,7 @@ const AuctionDetailPage = () => {
         caseNo: `ID: ${productDetails._id}`,
         estimate: productDetails.estimatePrice,
         reserve: productDetails.reservePrice,
-        current: currentBid,
+        current: currentBid ?? 0,
         productDescription: productDetails.productDescription,
         endingOn: auctionDetails?.endDate ? new Date(auctionDetails.endDate).toLocaleString() : 'N/A',
         productPhotos: productDetails.productPhotos || [],
@@ -422,8 +466,8 @@ const AuctionDetailPage = () => {
                                                 <input
                                                     type="number"
                                                     value={bidAmount}
-                                                    onChange={(e) => setBidAmount(Math.max(0, Number(e.target.value)))}
-                                                    className="w-24 sm:w-28 h-12 text-center border border-[#EAEAEA] text-black font-medium focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none shrink-0"
+                                                    onChange={(e) => setChosenAmount(Math.max(0, Number(e.target.value)))}
+                                                    className="w-24 sm:w-36 h-12 text-center border border-[#EAEAEA] text-black text-lg font-extrabold focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none shrink-0"
                                                 />
 
                                                 <button
@@ -436,7 +480,8 @@ const AuctionDetailPage = () => {
                                                 {depositstatus ? (
                                                     <button
                                                         onClick={handlePlacedbid}
-                                                        className="flex-1 min-w-[100px] h-12 bg-black text-white font-semibold rounded text-sm tracking-wide hover:bg-[#1a1a1a] transition-colors sm:ml-1"
+                                                        disabled={placingBid}
+                                                        className="disabled:opacity-60 flex-1 min-w-[100px] h-12 bg-black text-white font-semibold rounded text-sm tracking-wide hover:bg-[#1a1a1a] transition-colors sm:ml-1"
                                                     >
                                                         Bid Now
                                                     </button>
@@ -458,6 +503,21 @@ const AuctionDetailPage = () => {
                                                     </>
                                                 )}
                                             </div>
+
+                                            {quickAmounts.length > 0 && (
+                                                <div className="mt-3 grid grid-cols-3 gap-2">
+                                                    {quickAmounts.map((amount) => (
+                                                        <button
+                                                            key={amount}
+                                                            type="button"
+                                                            onClick={() => setChosenAmount(amount)}
+                                                            className={`h-10 rounded-lg text-sm font-bold transition-colors ${amount === bidAmount ? 'bg-black text-white' : 'bg-[#FFDDD7] text-black hover:bg-[#FFCDC4]'}`}
+                                                        >
+                                                            ₹{amount.toLocaleString('en-IN')}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
                                         </div>
                                     </>
                                 );
@@ -525,6 +585,17 @@ const AuctionDetailPage = () => {
 
                     </div>
                 </div>
+
+                {productData.auctionStatus && productData.auctionStatus.toLowerCase() !== 'upcoming' && (
+                    <BidHistory
+                        key={id}
+                        history={bidHistory}
+                        failed={historyFailed}
+                        isLoggedIn={isLoggedIn}
+                        onLogin={() => navigate('/login', { state: { from: location } })}
+                        onRetry={loadBids}
+                    />
+                )}
 
                 {/* Tabs Section */}
                 <div className="px-2">
