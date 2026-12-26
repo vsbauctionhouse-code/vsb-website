@@ -429,7 +429,7 @@ const AuctionDetailPage = () => {
                             if (status === "live") {
                                 return (
                                     <>
-                                        <div className="flex gap-24">
+                                        <div className="flex flex-wrap gap-x-8 sm:gap-x-24">
                                             <div className="mb-8">
                                                 <span className="text-[13px] text-gray-400 font-medium block mb-1">Reserve Bid</span>
                                                 <span className="text-3xl font-bold text-[#111]">₹{productData.reserve}</span>
@@ -583,19 +583,18 @@ const AuctionDetailPage = () => {
                             </div>
                         </div>
 
+                        {productData.auctionStatus && productData.auctionStatus.toLowerCase() !== 'upcoming' && (
+                            <BidHistory
+                                key={id}
+                                history={bidHistory}
+                                failed={historyFailed}
+                                isLoggedIn={isLoggedIn}
+                                onLogin={() => navigate('/login', { state: { from: location } })}
+                                onRetry={loadBids}
+                            />
+                        )}
                     </div>
                 </div>
-
-                {productData.auctionStatus && productData.auctionStatus.toLowerCase() !== 'upcoming' && (
-                    <BidHistory
-                        key={id}
-                        history={bidHistory}
-                        failed={historyFailed}
-                        isLoggedIn={isLoggedIn}
-                        onLogin={() => navigate('/login', { state: { from: location } })}
-                        onRetry={loadBids}
-                    />
-                )}
 
                 {/* Tabs Section */}
                 <div className="px-2">
